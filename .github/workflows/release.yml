@@ -1,0 +1,90 @@
+name: Release
+
+on:
+  push:
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'houseme/flakemint' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check stable version, source and changelog
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git merge-base --is-ancestor HEAD origin/main
+          cargo +stable metadata --locked --no-deps --format-version 1 |
+            jq -e --arg v "$GITHUB_REF_NAME" '.packages | any(.name == "flakemint" and .version == $v)'
+          grep -Fx "## $GITHUB_REF_NAME" CHANGELOG.md
+
+  build:
+    needs: verify
+    uses: ./.github/workflows/build.yml
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check crates.io before requesting credentials
+        id: registry
+        run: |
+          status=$(curl -sS --retry 3 -A "houseme/flakemint release ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY)" \
+            -o /dev/null -w '%{http_code}' "https://crates.io/api/v1/crates/flakemint/$GITHUB_REF_NAME")
+          case "$status" in
+            200) echo "Version already published. Checking its source before release." ;;
+            404) cargo +stable publish --locked --registry crates-io --dry-run
+                 echo "publish=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "Unexpected registry response $status" >&2; exit 1 ;;
+          esac
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        if: steps.registry.outputs.publish == 'true'
+        id: auth
+      - name: Publish crate
+        if: steps.registry.outputs.publish == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo +stable publish --locked --registry crates-io
+      - name: Match published crate to the tagged commit
+        run: |
+          crate="flakemint-$GITHUB_REF_NAME"
+          curl -fsSL --retry 6 --retry-all-errors "https://static.crates.io/crates/flakemint/$crate.crate" -o "$RUNNER_TEMP/$crate.crate"
+          tar -xOf "$RUNNER_TEMP/$crate.crate" "$crate/.cargo_vcs_info.json" |
+            jq -e --arg sha "$(git rev-parse HEAD)" '.git.sha1 == $sha and (.git.dirty != true)'
+
+  github:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create GitHub release from the changelog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then exit 0; fi
+          notes="$RUNNER_TEMP/notes.md"
+          awk -v title="## $GITHUB_REF_NAME" '/^## / {show = ($0 == title); next} show' CHANGELOG.md > "$notes"
+          grep -q '[^[:space:]]' "$notes"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "FlakeMint $GITHUB_REF_NAME" --notes-file "$notes"
