@@ -151,8 +151,8 @@ cargo +stable publish --registry crates-io --locked --dry-run
 
 首次从已推送并通过 CI 的提交运行 `cargo +stable publish --registry crates-io --locked`。
 确认 crates.io 中的版本和归档提交匹配后，再推送该提交的版本标签。
-后续自动发布需在 crates.io 为 flakemint 配置 GitHub Trusted Publishing，仓库为
-`houseme/flakemint`，工作流文件名为 `release.yml`，环境为 `crates-io`。
+后续自动发布使用 [crates.io Trusted Publishing](https://crates.io/docs/trusted-publishing)，仓库为
+`houseme/flakemint`，工作流文件名为 `release.yml`，环境为 `release`。
 工作流仅在缺少目标版本时申请短期令牌。无需将个人 Cargo 令牌复制到 GitHub。
 
 ### 标签发布

@@ -36,7 +36,7 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
-    environment: crates-io
+    environment: release
     permissions:
       contents: read
       id-token: write
