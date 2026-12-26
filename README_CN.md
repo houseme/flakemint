@@ -1,5 +1,11 @@
 # FlakeMint
 
+[![Build](https://github.com/houseme/flakemint/actions/workflows/build.yml/badge.svg)](https://github.com/houseme/flakemint/actions/workflows/build.yml)
+[![crates.io](https://img.shields.io/crates/v/flakemint.svg)](https://crates.io/crates/flakemint)
+[![docs.rs](https://docs.rs/flakemint/badge.svg)](https://docs.rs/flakemint/)
+[![License](https://img.shields.io/crates/l/flakemint)](./LICENSE-APACHE)
+[![Downloads](https://img.shields.io/crates/d/flakemint)](https://crates.io/crates/flakemint)
+
 **FlakeMint — High-performance, lock-free distributed ID generation for Rust.**
 
 [English](README.md) · [基准与复测](docs/BENCHMARKS.md) · [512 MiB Spot 实测](docs/SPOT.md) · [设计方案](docs/FLAKEMINT.md)
