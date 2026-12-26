@@ -1,0 +1,60 @@
+[package]
+name = "flakemint"
+version = "0.1.0"
+publish = ["crates-io"]
+authors = ["houseme <housemecn@gmail.com> and housemecn <houseme@outlook.com>"]
+license = "MIT OR Apache-2.0"
+description = "FlakeMint — High-performance, lock-free distributed ID generation for Rust."
+readme = "README.md"
+repository = "https://github.com/houseme/flakemint"
+documentation = "https://docs.rs/flakemint"
+include = [
+    "src/**", "examples/**", "benches/**", "tests/**", "docs/*.md",
+    "README.md", "README_CN.md", "CHANGELOG.md", "LICENSE-MIT", "LICENSE-APACHE",
+]
+keywords = ["snowflake", "id", "generator", "distributed", "no-std"]
+categories = ["development-tools", "data-structures", "algorithms"]
+edition = "2024"
+
+[package.metadata.docs.rs]
+features = ["full"]
+
+[features]
+default = ["std"]
+std = ["thiserror/std"]
+ip-fallback = ["std", "dep:pnet_datalink"]
+serde = ["dep:serde"]
+tracing = ["std", "dep:tracing"]
+metrics = ["std", "dep:metrics"]
+use-strong-cas = []
+full = ["std", "serde", "tracing", "metrics", "ip-fallback"]
+
+[dependencies]
+thiserror = { version = "2.0.24", default-features = false }
+pnet_datalink = { version = "0.35.0", default-features = false, optional = true }
+base64 = { version = "0.23.1", default-features = false, features = ["alloc"] }
+serde = { version = "1", default-features = false, features = ["alloc", "derive"], optional = true }
+tracing = { version = "0.1", optional = true }
+metrics = { version = "0.25", optional = true }
+
+[target.'cfg(loom)'.dependencies]
+loom = "0.7"
+
+[lints.rust]
+missing_docs = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }
+
+[dev-dependencies]
+criterion = "0.8.2"
+proptest = "1"
+serde_json = "1"
+tracing-subscriber = "0.3"
+metrics-util = "0.21.0"
+
+[[bench]]
+name = "bench"
+harness = false
+
+[[example]]
+name = "serde_example"
+required-features = ["serde"]

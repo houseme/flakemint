@@ -1,0 +1,449 @@
+// Copyright 2022 houseme
+//
+// Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
+// http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
+// <LICENSE-MIT or http://opensource.org/licenses/MIT>, at your
+// option. This file may not be copied, modified, or distributed
+// except according to those terms.
+
+use crate::clock::ClockDriftStrategy;
+use crate::error::{BoxDynError, Error};
+use crate::snowflake::{Config, Layout, SharedSnowflake};
+use crate::sync::{Arc, AtomicU64};
+use crate::{Nivo, Snowflake};
+
+extern crate alloc;
+use alloc::{boxed::Box, format};
+
+use crate::time::current_millis;
+
+/// Shared layout, clock and node settings for [`Snowflake`] and [`Nivo`].
+///
+/// Start with [`Snowflake::builder`] or [`Nivo::builder`] to select the engine.
+pub struct Builder<'a, const NIVO: bool = false> {
+    max_lead_ms: u16,
+    start_time: Option<i64>,
+    machine_id: Option<&'a dyn Fn() -> Result<u16, BoxDynError>>,
+    data_center_id: Option<&'a dyn Fn() -> Result<u16, BoxDynError>>,
+    check_machine_id: Option<&'a dyn Fn(u16) -> bool>,
+    check_data_center_id: Option<&'a dyn Fn(u16) -> bool>,
+    bit_len_time: u8,
+    bit_len_sequence: u8,
+    bit_len_data_center_id: u8,
+    bit_len_machine_id: u8,
+    clock_drift_strategy: ClockDriftStrategy,
+    max_clock_drift_ms: Option<i64>,
+    clock_source: Option<Box<dyn Fn() -> i64 + Send + Sync>>,
+    #[cfg(feature = "std")]
+    wait_timeout: Option<std::time::Duration>,
+}
+
+impl Default for Builder<'_> {
+    fn default() -> Self {
+        Builder::new()
+    }
+}
+
+impl<'a> Builder<'a> {
+    /// Construct a new builder with default configuration.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::base()
+    }
+
+    /// Validate the settings and construct a classic generator.
+    pub fn finalize(self) -> Result<Snowflake, Error> {
+        Ok(Snowflake(Arc::new(SharedSnowflake {
+            state: AtomicU64::new(u64::MAX),
+            config: self.config(&current_millis)?,
+        })))
+    }
+}
+
+impl Builder<'_, true> {
+    /// Permit Nivo to use up to this many future milliseconds on exhaustion.
+    /// Defaults to zero. Drift beyond this allowance follows the drift strategy.
+    #[must_use]
+    pub fn max_lead_ms(mut self, ms: u16) -> Self {
+        self.max_lead_ms = ms;
+        self
+    }
+
+    /// Validate the settings and create an adaptive worker.
+    pub fn finalize(self) -> Result<Nivo, Error> {
+        let lead = self.max_lead_ms;
+        Ok(Nivo::from_config(
+            self.config(&current_millis)?,
+            lead,
+            None,
+            false,
+        ))
+    }
+
+    /// Build with an unboxed clock. The clock can borrow local state and
+    /// replaces any previously configured [`Self::clock_source`].
+    /// The builder’s layout, rollback and wait policies still apply.
+    ///
+    /// # Errors
+    /// Returns the same configuration errors as [`Self::finalize`].
+    pub fn finalize_with_clock<C: Fn() -> i64 + Send + Sync>(
+        mut self,
+        clock: C,
+    ) -> Result<Nivo<C>, Error> {
+        self.clock_source = None;
+        let lead = self.max_lead_ms;
+        Ok(Nivo::from_config(
+            self.config(&clock)?,
+            lead,
+            Some(clock),
+            false,
+        ))
+    }
+}
+
+impl<'a, const NIVO: bool> Builder<'a, NIVO> {
+    pub(crate) fn base() -> Self {
+        Self {
+            max_lead_ms: 0,
+            start_time: None,
+            machine_id: None,
+            data_center_id: None,
+            check_machine_id: None,
+            check_data_center_id: None,
+            bit_len_time: 41,
+            bit_len_sequence: 12,
+            bit_len_data_center_id: 5,
+            bit_len_machine_id: 5,
+            clock_drift_strategy: ClockDriftStrategy::default(),
+            max_clock_drift_ms: None,
+            clock_source: None,
+            #[cfg(feature = "std")]
+            wait_timeout: None,
+        }
+    }
+
+    /// Set the start time in milliseconds since the Unix epoch.
+    ///
+    /// When the `std` feature is enabled, `finalize()` fails with
+    /// `Error::StartTimeAheadOfCurrentTime`
+    /// if this value is later than the current clock source time.
+    #[must_use]
+    pub fn start_time(mut self, start_time: i64) -> Self {
+        self.start_time = Some(start_time);
+        self
+    }
+
+    /// Use a custom clock returning milliseconds since the Unix epoch.
+    ///
+    /// The clock is shared by all clones of the generator and must be safe to
+    /// call concurrently. This can provide a platform clock without `std` or a
+    /// deterministic clock for testing. Backward changes are handled according
+    /// to the configured [`ClockDriftStrategy`].
+    ///
+    /// Calls can sample the clock multiple times when waiting or retrying.
+    /// Concurrent reservations in the same millisecond can reuse a sample
+    /// within one call. The callback should return promptly because a wait
+    /// timeout cannot interrupt it.
+    #[must_use]
+    pub fn clock_source<F>(mut self, clock_source: F) -> Self
+    where
+        F: Fn() -> i64 + Send + Sync + 'static,
+    {
+        self.clock_source = Some(Box::new(clock_source));
+        self
+    }
+
+    /// Limit the time a generation call may spend waiting for the clock.
+    ///
+    /// The timeout starts on the first wait and covers all subsequent waits
+    /// within that call, including batch generation. It uses a monotonic clock
+    /// and returns [`Error::WaitTimeout`] on expiry. A clock callback cannot
+    /// be interrupted. After waiting begins, the budget is checked again
+    /// before committing IDs, even if the callback reports a new tick.
+    /// Without a timeout, waiting is unbounded unless the clock drift limit is
+    /// exceeded. A zero timeout allows no waiting.
+    #[cfg(feature = "std")]
+    #[must_use]
+    pub fn wait_timeout(mut self, timeout: std::time::Duration) -> Self {
+        self.wait_timeout = Some(timeout);
+        self
+    }
+
+    /// Set the machine ID.
+    ///
+    /// If the provided closure returns an error, `finalize()` will fail.
+    #[must_use]
+    pub fn machine_id(mut self, machine_id: &'a dyn Fn() -> Result<u16, BoxDynError>) -> Self {
+        self.machine_id = Some(machine_id);
+        self
+    }
+
+    /// Set the data center ID.
+    ///
+    /// If the provided closure returns an error, `finalize()` will fail.
+    #[must_use]
+    pub fn data_center_id(
+        mut self,
+        data_center_id: &'a dyn Fn() -> Result<u16, BoxDynError>,
+    ) -> Self {
+        self.data_center_id = Some(data_center_id);
+        self
+    }
+
+    /// Set a validation function for the machine ID.
+    ///
+    /// If the function returns `false`, `finalize()` will fail.
+    #[must_use]
+    pub fn check_machine_id(mut self, check_machine_id: &'a dyn Fn(u16) -> bool) -> Self {
+        self.check_machine_id = Some(check_machine_id);
+        self
+    }
+
+    /// Set a validation function for the data center ID.
+    ///
+    /// If the function returns `false`, `finalize()` will fail.
+    #[must_use]
+    pub fn check_data_center_id(mut self, check_data_center_id: &'a dyn Fn(u16) -> bool) -> Self {
+        self.check_data_center_id = Some(check_data_center_id);
+        self
+    }
+
+    /// Set the bit length of the timestamp section.
+    #[must_use]
+    pub fn bit_len_time(mut self, bit_len_time: u8) -> Self {
+        self.bit_len_time = bit_len_time;
+        self
+    }
+
+    /// Set the bit length of the sequence number section.
+    #[must_use]
+    pub fn bit_len_sequence(mut self, bit_len_sequence: u8) -> Self {
+        self.bit_len_sequence = bit_len_sequence;
+        self
+    }
+
+    /// Set the bit length of the data center ID section (0 through 16).
+    #[must_use]
+    pub fn bit_len_data_center_id(mut self, bit_len_data_center_id: u8) -> Self {
+        self.bit_len_data_center_id = bit_len_data_center_id;
+        self
+    }
+
+    /// Set the bit length of the machine ID section (0 through 16).
+    #[must_use]
+    pub fn bit_len_machine_id(mut self, bit_len_machine_id: u8) -> Self {
+        self.bit_len_machine_id = bit_len_machine_id;
+        self
+    }
+
+    /// Set the strategy for handling backward clock drift.
+    ///
+    /// Defaults to [`ClockDriftStrategy::Wait`].
+    #[must_use]
+    pub fn clock_drift_strategy(mut self, strategy: ClockDriftStrategy) -> Self {
+        self.clock_drift_strategy = strategy;
+        self
+    }
+
+    /// Set the maximum allowed clock drift in milliseconds.
+    ///
+    /// When using [`ClockDriftStrategy::Wait`], if the drift exceeds this limit,
+    /// [`Error::ClockDriftExceeded`] is returned instead of waiting indefinitely.
+    /// Only effective with the `Wait` strategy.
+    /// Negative values are rejected by `finalize()`.
+    #[must_use]
+    pub fn max_clock_drift_ms(mut self, ms: i64) -> Self {
+        self.max_clock_drift_ms = Some(ms);
+        self
+    }
+
+    pub(crate) fn config(self, _fallback: &dyn Fn() -> i64) -> Result<Config, Error> {
+        let layout = Layout::new(
+            self.bit_len_time,
+            self.bit_len_sequence,
+            self.bit_len_data_center_id,
+            self.bit_len_machine_id,
+        )
+        .filter(|_| self.bit_len_data_center_id <= 16 && self.bit_len_machine_id <= 16)
+        .ok_or(Error::InvalidBitLength(
+            self.bit_len_time,
+            self.bit_len_sequence,
+            self.bit_len_data_center_id,
+            self.bit_len_machine_id,
+        ))?;
+
+        if let Some(max_ms) = self.max_clock_drift_ms
+            && max_ms < 0
+        {
+            return Err(Error::InvalidClockDrift(max_ms));
+        }
+
+        #[cfg(feature = "std")]
+        if let Some(start_time) = self.start_time
+            && start_time
+                > self
+                    .clock_source
+                    .as_ref()
+                    .map_or_else(_fallback, |clock| clock())
+        {
+            return Err(Error::StartTimeAheadOfCurrentTime(start_time));
+        }
+        // Default epoch: 2022-01-01 00:00:00 UTC, in Unix milliseconds.
+        let start_time = self.start_time.unwrap_or(1_640_995_200_000);
+
+        #[cfg(feature = "ip-fallback")]
+        let ip_derived_ids = if self.machine_id.is_none() || self.data_center_id.is_none() {
+            get_ids_from_ip()
+        } else {
+            None
+        };
+
+        let machine_id_mask = layout.machine_mask as u16;
+        let machine_id = if let Some(machine_id_fn) = self.machine_id {
+            machine_id_fn().map_err(Error::MachineIdFailed)?
+        } else {
+            #[cfg(feature = "ip-fallback")]
+            {
+                if let Some((_, machine_id)) = ip_derived_ids {
+                    machine_id & machine_id_mask
+                } else {
+                    // For compatibility, leave the NoPrivateIP error on hold for now
+                    return Err(Error::NoPrivateIP);
+                }
+            }
+            #[cfg(not(feature = "ip-fallback"))]
+            {
+                return Err(Error::MachineIdFailed(
+                    "Machine ID not provided and `ip-fallback` feature is disabled".into(),
+                ));
+            }
+        };
+
+        if machine_id > machine_id_mask {
+            return Err(Error::MachineIdFailed(
+                format!("Machine ID {machine_id} is greater than the max allowed value {machine_id_mask}").into(),
+            ));
+        }
+
+        if let Some(check_machine_id) = self.check_machine_id
+            && !check_machine_id(machine_id)
+        {
+            return Err(Error::CheckMachineIdFailed);
+        }
+
+        let data_center_id_mask = layout.data_center_mask as u16;
+        let data_center_id = if let Some(data_center_id_fn) = self.data_center_id {
+            data_center_id_fn().map_err(Error::DataCenterIdFailed)?
+        } else {
+            #[cfg(feature = "ip-fallback")]
+            {
+                if let Some((data_center_id, _)) = ip_derived_ids {
+                    data_center_id & data_center_id_mask
+                } else {
+                    return Err(Error::NoPrivateIP);
+                }
+            }
+            #[cfg(not(feature = "ip-fallback"))]
+            {
+                return Err(Error::DataCenterIdFailed(
+                    "Data Center ID not provided and `ip-fallback` feature is disabled".into(),
+                ));
+            }
+        };
+
+        if data_center_id > data_center_id_mask {
+            return Err(Error::DataCenterIdFailed(
+                format!("Data Center ID {data_center_id} is greater than the max allowed value {data_center_id_mask}").into(),
+            ));
+        }
+
+        if let Some(check_data_center_id) = self.check_data_center_id
+            && !check_data_center_id(data_center_id)
+        {
+            return Err(Error::CheckDataCenterIdFailed);
+        }
+
+        let node_bits = (u64::from(data_center_id) << layout.data_center_shift)
+            | (u64::from(machine_id) << layout.machine_shift);
+        // A positive epoch can leave fewer milliseconds on the signed clock
+        // than fit in the wire format. Neither limit can be waited past.
+        let last_time = layout.time_mask.min(i64::MAX.abs_diff(start_time));
+        let config = Config {
+            start_time,
+            node_bits,
+            last_id: (last_time << layout.time_shift) | node_bits | layout.sequence_mask,
+            layout,
+            clock_drift_strategy: self.clock_drift_strategy,
+            max_clock_drift_ms: self.max_clock_drift_ms,
+            clock_source: self.clock_source,
+            #[cfg(feature = "std")]
+            wait_timeout: self.wait_timeout,
+        };
+
+        #[cfg(feature = "tracing")]
+        tracing::info!(
+            machine_id,
+            data_center_id,
+            bit_len_time = self.bit_len_time,
+            bit_len_sequence = self.bit_len_sequence,
+            engine = if NIVO { "nivo" } else { "snowflake" },
+            "generator initialized"
+        );
+        Ok(config)
+    }
+}
+
+/// Get the data center ID and machine ID from the private IP address (v4 or v6).
+/// Returns a tuple (data_center_id, machine_id).
+#[cfg(feature = "ip-fallback")]
+fn get_ids_from_ip() -> Option<(u16, u16)> {
+    let interfaces = pnet_datalink::interfaces();
+    ids_from_addresses(
+        interfaces
+            .iter()
+            .filter(|iface| iface.is_up() && !iface.is_loopback())
+            .flat_map(|iface| iface.ips.iter().map(|network| network.ip())),
+    )
+}
+
+#[cfg(feature = "ip-fallback")]
+fn ids_from_addresses(addresses: impl IntoIterator<Item = std::net::IpAddr>) -> Option<(u16, u16)> {
+    use std::net::IpAddr;
+
+    // Remember the first IPv6 candidate while looking for a preferred IPv4
+    // address. Both choices come from one snapshot of the interfaces.
+    let mut fallback = None;
+    for address in addresses {
+        match address {
+            IpAddr::V4(ip) if ip.is_private() => {
+                let [_, _, dc, machine] = ip.octets();
+                return Some((u16::from(dc), u16::from(machine)));
+            }
+            IpAddr::V6(ip)
+                if fallback.is_none() && (ip.is_unique_local() || ip.is_unicast_link_local()) =>
+            {
+                let segments = ip.segments();
+                fallback = Some((segments[6], segments[7]));
+            }
+            _ => {}
+        }
+    }
+    fallback
+}
+
+#[cfg(all(test, feature = "ip-fallback"))]
+#[test]
+fn node_selection_prefers_private_ipv4_then_first_local_ipv6() {
+    let select =
+        |addresses: &[&str]| ids_from_addresses(addresses.iter().map(|s| s.parse().unwrap()));
+    assert_eq!(select(&["2001:db8::1", "192.0.2.1", "172.32.0.1"]), None);
+    assert_eq!(
+        select(&["fd00::abcd:1234", "fe80::2:3"]),
+        Some((0xabcd, 0x1234))
+    );
+    assert_eq!(select(&["fe80::2:3"]), Some((2, 3)));
+    assert_eq!(
+        select(&["fe80::2:3", "172.16.4.5", "10.0.6.7"]),
+        Some((4, 5))
+    );
+}
