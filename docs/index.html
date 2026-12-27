@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FlakeMint — Lock-free distributed IDs for Rust</title>
+  <meta name="description" content="Generate 64-bit distributed IDs in Rust with Nivo and Snowflake. Explore the ID layout, compare benchmarks and run your first example.">
+  <meta name="theme-color" content="#f9fcfb">
+  <link rel="icon" href="asset/flake.svg" type="image/svg+xml">
+  <link rel="preload" href="asset/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="asset/site.css">
+  <script defer src="asset/site.js"></script>
+</head>
+<body id="overview">
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M15.5 5v-.5a2 2 0 0 0-2-2H5A2.5 2.5 0 0 0 2.5 5v8.5a2 2 0 0 0 2 2H5"/></symbol>
+    <symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="github" viewBox="0 0 24 24">
+      <path fill="currentColor" stroke="none" d="M12 .5A11.78 11.78 0 0 0 8.28 23.46c.59.11.81-.26.81-.57v-2.2c-3.28.71-3.97-1.39-3.97-1.39-.54-1.36-1.31-1.72-1.31-1.72-1.07-.74.08-.72.08-.72 1.19.08 1.81 1.22 1.81 1.22 1.05 1.8 2.76 1.28 3.43.98.1-.76.41-1.28.75-1.57-2.62-.3-5.37-1.31-5.37-5.82 0-1.29.46-2.34 1.22-3.17-.12-.3-.53-1.5.12-3.13 0 0 .99-.32 3.24 1.21a11.15 11.15 0 0 1 5.9 0c2.25-1.53 3.24-1.21 3.24-1.21.65 1.63.24 2.83.12 3.13.76.83 1.21 1.88 1.21 3.17 0 4.52-2.75 5.51-5.38 5.81.43.37.8 1.08.8 2.18v3.23c0 .31.22.69.81.57A11.78 11.78 0 0 0 12 .5Z"/>
+    </symbol>
+  </svg>
+  <a class="skip" href="#main" data-zh="跳至主要内容">Skip to content</a>
+  <header class="header">
+    <div class="wrap bar">
+      <a class="brand" href="#overview"><img src="asset/flake.svg" width="38" height="38" alt="">FlakeMint</a>
+      <nav id="nav" aria-label="Main navigation" data-zh-label="主导航">
+        <a href="#overview" aria-current="location" data-zh="概览">Overview</a>
+        <a href="#playground" data-zh="体验区">Playground</a>
+        <a href="#engines" data-zh="引擎">Engines</a>
+        <a href="#benchmarks" data-zh="性能基准">Benchmarks</a>
+        <a href="https://docs.rs/flakemint/" target="_blank" rel="noopener"><span data-zh="文档">Docs</span><svg class="icon" aria-hidden="true"><use href="#external"/></svg></a>
+      </nav>
+      <div class="tools">
+        <details class="language">
+          <summary aria-label="Select language" data-zh-label="切换语言">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M3 12h18"/></svg>
+            <span data-zh="中文">English</span>
+            <svg class="icon down" aria-hidden="true"><use href="#chevron"/></svg>
+          </summary>
+          <div class="options">
+            <button type="button" lang="en" aria-pressed="true">English<svg class="icon" aria-hidden="true"><use href="#tick"/></svg></button>
+            <button type="button" lang="zh-CN" aria-pressed="false">简体中文<svg class="icon" aria-hidden="true"><use href="#tick"/></svg></button>
+          </div>
+        </details>
+        <a class="repo" href="https://github.com/houseme/flakemint" target="_blank" rel="noopener" aria-label="GitHub">
+          <svg class="icon" aria-hidden="true"><use href="#github"/></svg><span>GitHub</span>
+        </a>
+        <button class="menu" type="button" aria-controls="nav" aria-expanded="false" aria-label="Menu" data-zh-label="菜单">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero wrap">
+      <div class="intro">
+        <a class="release" href="https://github.com/houseme/flakemint/blob/main/CHANGELOG.md">
+          <span>v0.1.0</span><span data-zh="更新日志">Release notes</span>
+          <svg class="icon" aria-hidden="true"><use href="#chevron"/></svg>
+        </a>
+        <h1><span data-zh="分布式 ID，">Distributed IDs,</span> <span data-zh="用 Rust 生成。">minted in Rust.</span></h1>
+        <p data-zh="FlakeMint 在进程内生成 64 位分布式 ID。两种无锁引擎，共用同一套雪花 ID 格式。">High-performance, lock-free ID generation for Rust. Two engines, one 64-bit Snowflake format.</p>
+        <div class="actions">
+          <a class="button primary" href="#start"><span data-zh="快速开始">Get started</span><svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+          <button type="button" class="button command" data-copy="install" aria-label="Copy cargo add flakemint" data-zh-label="复制 cargo add flakemint">
+            <code id="install">cargo add flakemint</code><svg class="icon" aria-hidden="true"><use href="#copy"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="art" aria-hidden="true">
+        <img src="asset/flakemint.webp" width="1536" height="1024" fetchpriority="high" alt="">
+      </div>
+    </section>
+
+    <section class="wrap playground" id="playground" aria-labelledby="play-title">
+      <div class="play-head">
+        <div>
+          <h2 id="play-title">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4l4-9 4 18 4-9h4"/></svg>
+            <span data-zh="ID 体验区">ID Playground</span>
+          </h2>
+          <div class="id-display">
+            <output id="current-id" aria-label="Decimal ID" data-zh-label="十进制 ID">4194725888</output>
+            <button class="copy" data-copy="current-id" type="button" aria-label="Copy ID" data-zh-label="复制 ID"><svg class="icon" aria-hidden="true"><use href="#copy"/></svg></button>
+          </div>
+        </div>
+        <div class="play-actions">
+          <button type="button" class="button outline" id="decode">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3m0 8v3q0 2-2 2h-3M8 21H5q-2 0-2-2v-3M6 12h12"/></svg>
+            <span data-zh="解析 ID">Decode ID</span>
+          </button>
+          <button type="button" class="button generate" id="generate">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 0 1 15.6-4.1L21 9m0-6v6h-6m6 5a9 9 0 0 1-15.6 4.1L3 15m6 0H3v6"/></svg>
+            <span data-zh="生成 ID">Generate ID</span>
+          </button>
+        </div>
+      </div>
+      <div class="bits" aria-hidden="true"></div>
+      <dl class="fields">
+        <div class="sign"><dt><span data-zh="符号位">Sign</span> <small data-zh="1 位">1 bit</small></dt><dd>0</dd></div>
+        <div class="time"><dt><span data-zh="时间戳">Timestamp</span> <small data-zh="41 位">41 bits</small></dt><dd><time id="timestamp">2022-01-01 00:00:01.000 UTC</time></dd></div>
+        <div class="center"><dt><span data-zh="数据中心">Data center</span> <small data-zh="5 位">5 bits</small></dt><dd id="data-center">3</dd></div>
+        <div class="machine"><dt><span data-zh="机器">Machine</span> <small data-zh="5 位">5 bits</small></dt><dd id="machine">7</dd></div>
+        <div class="sequence"><dt><span data-zh="序列号">Sequence</span> <small data-zh="12 位">12 bits</small></dt><dd id="sequence">0</dd></div>
+      </dl>
+      <p class="hint" data-zh="仅供浏览器本地演示。默认布局以 2022-01-01 00:00 UTC 为起点，每个节点每毫秒可分配 4,096 个 ID。">Local browser demo. The default layout starts at 2022-01-01 00:00 UTC and allows 4,096 IDs per node per millisecond.</p>
+      <noscript>Enable JavaScript to generate and decode IDs.</noscript>
+    </section>
+
+    <section class="wrap section" id="engines">
+      <h2 data-zh="两种引擎，同一种 ID 格式">Two engines, one ID format</h2>
+      <p class="lead" data-zh="起始时间和位布局相同时，两种引擎可以互相解析 ID。选型取决于线程如何预留序列号。">With the same epoch and bit layout, either engine can read the other's IDs. Choose how your workers reserve them.</p>
+      <div class="engines">
+        <article>
+          <img src="asset/nivo.svg" width="440" height="126" loading="lazy" alt="">
+          <h3>Nivo</h3>
+          <p data-zh="适合频繁单发的长驻线程。每个线程复用一个克隆句柄，按需预留 1 到 64 个序列号。单个句柄内的 ID 递增，线程之间可能乱序返回。">For long-lived workers making frequent single calls. Each worker keeps a clone and reserves blocks of 1 to 64 IDs. IDs increase per handle, but workers can finish out of order.</p>
+          <a class="link" href="#start" data-engine="nivo"><span data-zh="查看 Nivo 示例">See Nivo example</span><svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+        </article>
+        <article>
+          <img src="asset/snowflake.svg" width="440" height="126" loading="lazy" alt="">
+          <h3>Snowflake</h3>
+          <p data-zh="适合共享句柄、短任务或频繁跨毫秒的场景。所有克隆共用一条有序预留序列。一次批量调用可以分多次预留，线程完成顺序不受保证。">For shared handles, short tasks or frequent clock changes. All clones reserve from one ordered stream. A batch can span several reservations, and threads may finish out of order.</p>
+          <a class="link" href="#start" data-engine="snowflake"><span data-zh="查看 Snowflake 示例">See Snowflake example</span><svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+        </article>
+      </div>
+    </section>
+
+    <section class="bench" id="benchmarks">
+      <div class="wrap section">
+        <div class="section-head">
+          <h2 data-zh="性能基准">Benchmarks</h2>
+          <a class="link" href="https://github.com/houseme/flakemint/blob/main/docs/BENCHMARKS.md"><span data-zh="测量方法与完整数据">Methodology &amp; results</span><svg class="icon" aria-hidden="true"><use href="#external"/></svg></a>
+        </div>
+        <p class="lead" data-zh="在 Apple M5 Max 上使用默认特性进行配对测试。同行比较，耗时越短越好。">Paired runs on Apple M5 Max with release defaults. Compare times within each row. Lower is better.</p>
+        <table>
+          <thead><tr><th scope="col" data-zh="测试操作">Workload</th><th scope="col">Nivo</th><th scope="col">Snowflake</th></tr></thead>
+          <tbody>
+            <tr><th scope="row" data-zh="默认布局，成功轮询一次，含重试">Default layout, successful poll with retries</th><td>241.15 ns</td><td>241.34 ns</td></tr>
+            <tr><th scope="row" data-zh="系统时钟，单发，22 位序列">System clock, single ID, 22 sequence bits</th><td>20.37 ns</td><td>23.61 ns</td></tr>
+            <tr><th scope="row" data-zh="系统时钟，追加 100 个 ID，22 位序列">System clock, append 100 IDs, 22 sequence bits</th><td>28.37 ns</td><td>26.76 ns</td></tr>
+            <tr><th scope="row" data-zh="固定时钟，单发">Fixed clock, single ID</th><td>1.59 ns</td><td>3.44 ns</td></tr>
+            <tr><th scope="row" data-zh="固定时钟，向复用的向量追加 100 个 ID">Fixed clock, append 100 IDs to a reused vector</th><td>10.94 ns</td><td>14.46 ns</td></tr>
+            <tr><th scope="row" data-zh="计数器每两次调用推进 1 毫秒，两次合计">Two calls, counter advanced by 1 ms per pair</th><td>9.38 ns</td><td>6.81 ns</td></tr>
+          </tbody>
+        </table>
+        <p class="hint" data-zh="固定时钟测试使用 53 位序列，单独测量生成开销，无法推算系统时钟下的持续吞吐量。后两类测试中 Nivo 使用泛型时钟。差异低于 5% 视为持平。">Fixed-clock tests use 53 sequence bits to isolate generation cost. They cannot predict sustained system-clock throughput. Nivo uses a generic clock for fixed and counter tests. Differences below 5% count as ties.</p>
+      </div>
+    </section>
+
+    <section class="wrap section start" id="start">
+      <div>
+        <h2 data-zh="生成第一个 ID">Get started</h2>
+        <p data-zh="在 Rust 项目里执行以下命令，将示例复制到 src/main.rs，然后运行 cargo run。">Run this command in your Rust project, paste the example into src/main.rs and run cargo run.</p>
+        <button class="button command" data-copy="install" type="button" aria-label="Copy cargo add flakemint" data-zh-label="复制 cargo add flakemint">
+          <code>cargo add flakemint</code><svg class="icon" aria-hidden="true"><use href="#copy"/></svg>
+        </button>
+        <p data-zh="示例中的节点 103 由数据中心 3 和机器 7 组成。为每个独立根实例分配独占节点，线程之间共享该实例的克隆。">Node 103 combines data center 3 and machine 7. Assign each independent root its own node and share clones with workers.</p>
+        <a class="link" id="guide" href="https://github.com/houseme/flakemint/blob/main/README.md"><span data-zh="阅读使用指南">Read the guide</span><svg class="icon" aria-hidden="true"><use href="#external"/></svg></a>
+      </div>
+      <div class="editor">
+        <div class="editor-head">
+          <button data-engine="nivo" type="button" aria-pressed="true">Nivo</button>
+          <button data-engine="snowflake" type="button" aria-pressed="false">Snowflake</button>
+          <button class="copy" type="button" data-copy="nivo" aria-label="Copy Rust example" data-zh-label="复制 Rust 示例"><svg class="icon" aria-hidden="true"><use href="#copy"/></svg></button>
+        </div>
+        <pre tabindex="0"><code id="nivo"><b>use</b> flakemint::{Error, Nivo};
+
+<b>fn</b> <i>main</i>() -&gt; Result&lt;(), Error&gt; {
+    <b>let</b> root = Nivo::new(<em>103</em>, <em>0</em>)?;
+    <b>let mut</b> worker = root.clone();
+    <b>let</b> id = worker.next_id()?;
+    println!(<s>"{id}"</s>);
+    Ok(())
+}</code><code id="snowflake" hidden><b>use</b> flakemint::{Error, Snowflake};
+
+<b>fn</b> <i>main</i>() -&gt; Result&lt;(), Error&gt; {
+    <b>let</b> sf = Snowflake::builder()
+        .data_center_id(&amp;|| Ok(<em>3</em>))
+        .machine_id(&amp;|| Ok(<em>7</em>))
+        .finalize()?;
+    <b>let</b> id = sf.next_id()?;
+    println!(<s>"{id}"</s>);
+    Ok(())
+}</code></pre>
+      </div>
+    </section>
+
+    <section class="wrap section questions">
+      <h2 data-zh="常见问题">Common questions</h2>
+      <div>
+        <details>
+          <summary data-zh="多个线程如何避免生成重复 ID？">How do workers avoid duplicate IDs?</summary>
+          <p data-zh="同一节点上的线程应从同一个根实例克隆句柄。即使使用不同引擎，独立实例同时占用同一节点也可能生成重复 ID。重启时请换用新节点，或先停止旧实例，等到超过它预留的最高时间戳后再复用节点。">Clone one root for workers on the same node. Independent roots on that node can issue duplicates, even across engines. On restart, use a fresh node or stop the old owner and wait past its highest reserved timestamp before reusing the node.</p>
+        </details>
+        <details>
+          <summary data-zh="如何批量生成 ID？">How do I generate a batch?</summary>
+          <p data-zh="next_ids(n) 返回包含 n 个 ID 的新向量。next_ids_into 可以复用已有向量。若不想等待时钟推进，使用 try_reserve_ids(limit) 预留同一毫秒内的一段连续 ID，返回的数量可能不足，甚至为零。">Use next_ids(n) for a new vector or next_ids_into to reuse a buffer. Both can wait for the clock. For a contiguous range within one millisecond, try_reserve_ids(limit) returns an iterator without waiting for the clock. It can be short or empty.</p>
+        </details>
+        <details>
+          <summary data-zh="可以自定义时钟和位布局吗？">Can I customize the clock and bit layout?</summary>
+          <p data-zh="两个引擎都可以设置时钟、起始时间和回拨策略。将 63 位分给时间、数据中心、机器和序列号，两个节点字段各自最多占 16 位。compose 接收相对起点的毫秒数，id_range_at 使用 Unix 毫秒时间戳。">Both builders accept a custom clock, epoch and rollback policy. Split 63 bits across time, data center, machine and sequence, with up to 16 bits for each node field. Pass elapsed milliseconds to compose and Unix milliseconds to id_range_at.</p>
+        </details>
+        <details>
+          <summary data-zh="如何将 ID 传给 JavaScript 客户端？">How should I send IDs to JavaScript?</summary>
+          <p data-zh="启用 serde 特性，用 SnowflakeIdString 将 ID 编码为十进制字符串，避免超出 JavaScript 安全整数范围。需要计算时可用 BigInt 读取该字符串。">Enable serde and use SnowflakeIdString to serialize IDs as decimal strings. This preserves integers outside JavaScript’s safe range. Convert the string directly to BigInt for arithmetic.</p>
+        </details>
+        <details>
+          <summary data-zh="支持 no_std 环境吗？">Can I use FlakeMint with no_std?</summary>
+          <p data-zh="可以。关闭默认特性，提供内存分配器、64 位原子操作和时钟。仍可单独启用 serde。使用标准库时，还能通过 metrics 和 tracing 观察序列利用率、耗尽和时钟回拨事件。">Yes. Disable default features and supply an allocator, 64-bit atomics and a clock. You can still enable serde separately. With std, metrics and tracing can also report utilization, sequence exhaustion and clock drift.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap">
+      <a class="brand" href="#overview"><img src="asset/flake.svg" width="30" height="30" alt="">FlakeMint</a>
+      <div class="footer-links">
+        <a href="https://github.com/houseme/flakemint">GitHub</a>
+        <a href="https://crates.io/crates/flakemint">crates.io</a>
+        <a href="https://docs.rs/flakemint/" data-zh="API 文档">API docs</a>
+        <a href="https://github.com/houseme/flakemint/blob/main/CHANGELOG.md" data-zh="更新日志">Changelog</a>
+      </div>
+      <div class="license"><a href="https://github.com/houseme/flakemint/blob/main/LICENSE-MIT">MIT</a> / <a href="https://github.com/houseme/flakemint/blob/main/LICENSE-APACHE">Apache-2.0</a></div>
+    </div>
+  </footer>
+  <dialog aria-labelledby="dialog-title">
+    <form id="decode-form" novalidate>
+      <h2 id="dialog-title" data-zh="解析 ID">Decode ID</h2>
+      <label for="raw" data-zh="输入采用 FlakeMint 默认布局的十进制 ID。">Enter a decimal ID using FlakeMint's default layout.</label>
+      <input id="raw" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="error">
+      <p id="error" role="alert" data-zh="请输入 0 到 9223372036854775807 之间的整数。" hidden>Enter an integer from 0 to 9223372036854775807.</p>
+      <div class="actions">
+        <button class="button outline" type="button" id="cancel" data-zh="取消">Cancel</button>
+        <button class="button primary" type="submit" data-zh="解析 ID">Decode ID</button>
+      </div>
+    </form>
+  </dialog>
+  <div class="toast" role="status"></div>
+</body>
+</html>
