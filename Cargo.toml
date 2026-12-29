@@ -30,7 +30,7 @@ use-strong-cas = []
 full = ["std", "serde", "tracing", "metrics", "ip-fallback"]
 
 [dependencies]
-thiserror = { version = "2.0.24", default-features = false }
+thiserror = { version = "2.0.27", default-features = false }
 pnet_datalink = { version = "0.35.0", default-features = false, optional = true }
 base64 = { version = "0.23.1", default-features = false, features = ["alloc"] }
 serde = { version = "1", default-features = false, features = ["alloc", "derive"], optional = true }
